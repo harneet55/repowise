@@ -301,12 +301,32 @@ makeHandler<Entry[]>(config)((entry) => {{
 }});
 """.encode()
     names = [fn.name for fn in walk_file("/tmp/schema.ts", "typescript", source).functions]
-    assert "z.object.strict.superRefine callback" in names
+    assert "Schema.superRefine callback" in names
     assert "it.each callback" in names
     assert "makeHandler callback" in names
     assert all(len(name) <= 120 and "(" not in name for name in names)
 
+def test_chained_command_callbacks_use_root_and_final_method():
+    """Chained Commander callbacks should use the assigned variable or
+    the chain's root identifier, plus only the final method."""
+    _require_language("typescript")
+    source = """
+const init = Command.name.description.action((handler) => {
+  return handler;
+});
 
+Command.name.description.action((handler) => {
+  return handler;
+});
+""".encode()
+
+    names = [
+        fn.name
+        for fn in walk_file("/tmp/commander.ts", "typescript", source).functions
+    ]
+
+    assert "init.action callback" in names
+    assert "Command.action callback" in names
 def test_rust_flat_match_complexity():
     """A flat match (all arms are simple expressions) should count as 1 CCN
     point for the match itself; individual arms should NOT add CCN."""

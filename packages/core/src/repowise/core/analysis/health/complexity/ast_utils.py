@@ -411,6 +411,18 @@ def _is_bound_value(node: Node, holder: Node) -> bool:
     value = holder.child_by_field_name("value") or holder.child_by_field_name("right")
     return value is not None and value.start_byte <= node.start_byte < value.end_byte
 
+def _find_chained_call_assignment(node: Node) -> str | None:
+    """Find the variable assigned to a chained call containing this callback."""
+    current = node
+    while current.parent is not None:
+        current = current.parent
+        if current.type == "variable_declarator":
+            name = current.child_by_field_name("name")
+            if name is not None:
+                return _node_text(name)
+        if current.type in {"expression_statement", "program", "statement_block"}:
+            break
+    return None
 
 def _find_call_callback_callee(node: Node) -> str | None:
     parent = node.parent
@@ -428,14 +440,18 @@ def _find_call_callback_callee(node: Node) -> str | None:
     callee = call.child_by_field_name("function")
     if callee is None:
         return None
+
     path = _node_text(callee)
-    if not _PLAIN_PATH.fullmatch(path):
-        # A chained callee (``z.object({...}).superRefine``) would carry every
-        # argument in its text; its identifier path names the same call.
-        path = ".".join(_identifier_chain(callee, lower=False))
+    if not _PLAIN_PATH.fullmatch(path) or path.count(".") >= 2:
+        chain = _identifier_chain(callee, lower=False)
+        if len(chain) >= 2:
+            assigned = _find_chained_call_assignment(node) or _find_assigned_lambda_name(node)
+            root = assigned or chain[0]
+            path = f"{root}.{chain[-1]}"
+        else:
+            path = ".".join(chain)
+
     if len(path) > _MAX_CALLEE_PATH:
-        # Start the kept tail at a segment boundary; one identifier longer than
-        # the cap has none, so its own tail stands.
         tail = path[-_MAX_CALLEE_PATH:]
         path = tail.partition(".")[2] or tail
     return path or None
